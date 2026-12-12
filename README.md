@@ -117,6 +117,20 @@ ports live, without dropping the tunnel:
 awg set awg1 listen-port 40011; sleep 2; ping -c 10 10.8.1.0     # server tunnel IP (Amnezia: 10.8.1.0)
 ```
 
+### Tunnel watchdog
+
+`install.sh` adds `/usr/sbin/awg3-watchdog` to cron (every minute). It does nothing while the VPN is off.
+
+- No handshake for 200 s: it first writes a snapshot to `/etc/amneziawg/watchdog.log`, which is on flash
+  and survives reboots, unlike `logread`. The snapshot covers WAN link, modem ping, 8.8.8.8, HTTPS to Google and
+  a **TCP** connect to the server's port 22. If TCP reaches the server but no handshake comes, the
+  server is alive and UDP is being blocked.
+- From the next minute on, if plain internet works, it moves the tunnel to the next source port in
+  `PORTS` (a new UDP flow); every 4th try it restarts the service instead. If plain internet is down
+  too, it only logs.
+- On recovery it logs the outage length, the port that worked and the tunnel RTT.
+- Read it with `vpnctl log`. Override `PORTS`, `STALE`, `SRV_TCP_PORT`, `PEER_IP` in `/etc/amneziawg/awg3.env`.
+
 ### Router clock (routers without an RTC)
 
 Google WiFi and many other routers have no battery-backed clock. After a power cut they boot with a
@@ -137,7 +151,7 @@ In our test the AWG server still accepted handshakes from a stale clock, so this
 | Symptom | Fix |
 |---|---|
 | no internet at all, VPN or not | Check the web page's *Internet cable (WAN)* row. A loose cable or the wrong port (Google WiFi: the one with the globe icon) looks exactly like a VPN outage. |
-| no handshake for hours, nothing changed | Some DPI systems block one UDP flow for a while. Change the source port live: `awg set awg1 listen-port 40003`. |
+| no handshake for hours, nothing changed | Some DPI systems block one UDP flow for a while. Change the source port live: `awg set awg1 listen-port 40003`. The watchdog does this for you; see `vpnctl log`. |
 | no handshake | Obfuscation params must match the server **exactly**; peer present on server (`awg show`)? UDP port open on VPS? |
 | ping works, big pages stall | MTU: lower `MTU` in `awg3.env` by 40, `vpnctl restart` (AWG 3.1 padding varies; 1256 is safe). |
 | X/Twitter/Discord don't open, Telegram does | Poisoned DNS: `ip route get 1.1.1.1` on the router must show `dev awg1`. Toggle Wi-Fi on the phone (negative DNS cache). |

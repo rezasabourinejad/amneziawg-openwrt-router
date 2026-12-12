@@ -1,6 +1,6 @@
 #!/bin/bash
 # vpnctl — control the router's AmneziaWG tunnel from your laptop.
-#   vpnctl on | off | restart | status
+#   vpnctl on | off | restart | status | log
 # Settings: env vars, or a file "vpnctl.env" next to this script, e.g.
 #   ROUTER=root@192.168.1.1
 #   SSH_KEY=~/.ssh/id_ed25519
@@ -36,5 +36,7 @@ status)
     [ "$5" -ge 1 ] && echo "  LAN -> tunnel rule: active" || echo "  ! LAN routing rule missing"
     echo "  bypass routes (direct): $6"
     IP=$(curl -s -m 8 https://api.ipify.org); [ -n "$IP" ] && echo "  this machine's public IP: $IP" ;;
-*) echo "usage: vpnctl on | off | restart | status"; exit 1 ;;
+log)
+    r 'cat /etc/amneziawg/watchdog.log 2>/dev/null || echo "(no outage recorded yet)"' || die "router not reachable ($ROUTER)" ;;
+*) echo "usage: vpnctl on | off | restart | status | log"; exit 1 ;;
 esac

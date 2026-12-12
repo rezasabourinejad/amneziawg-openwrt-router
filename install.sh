@@ -95,7 +95,12 @@ r 'chmod 755 /etc/hotplug.d/ntp/20-amneziawg-ntp
    for s in 162.159.200.1 162.159.200.123 0.openwrt.pool.ntp.org 1.openwrt.pool.ntp.org; do uci add_list system.ntp.server=$s; done
    uci set system.ntp.enabled=1; uci commit system; /etc/init.d/sysntpd restart'
 
-echo "[8/9] Enabling and starting..."
+echo "[8/9] Watchdog (cron, every minute: persistent outage log + source-port rotation), enabling and starting..."
+cp_ router-files/awg3-watchdog "$ROUTER:/usr/sbin/awg3-watchdog"
+r 'chmod 755 /usr/sbin/awg3-watchdog
+   grep -q awg3-watchdog /etc/crontabs/root 2>/dev/null || echo "* * * * * /usr/sbin/awg3-watchdog" >> /etc/crontabs/root
+   uci set system.@system[0].cronloglevel=8; uci commit system
+   /etc/init.d/cron enable; /etc/init.d/cron restart'
 r '/etc/init.d/amneziawg3 enable; /etc/init.d/amneziawg3 restart'
 sleep 4
 echo "[9/9] Status:"

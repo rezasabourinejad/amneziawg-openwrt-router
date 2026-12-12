@@ -1,0 +1,78 @@
+#!/bin/sh
+# /usr/sbin/awg3-watchdog — run by cron every minute (/etc/crontabs/root).
+# If the tunnel has had no handshake for STALE seconds:
+#   1st run   : write a diagnostic snapshot to a PERSISTENT log (survives reboot; logread does not)
+#   next runs : if plain internet works, move the tunnel to the next ListenPort (new UDP 5-tuple:
+#               the ISP blocks/hashes per flow), every 4th try do a full service restart instead.
+#               If plain internet is down too, only log: it is not a VPN problem.
+# On recovery it logs how long the outage lasted, the port that worked and the tunnel RTT.
+# Does nothing while the VPN is switched off (no awg1 interface).
+# Overrides (PORTS, STALE, SRV_TCP_PORT, PEER_IP) can go in /etc/amneziawg/awg3.env.
+[ -f /etc/amneziawg/awg3.env ] && . /etc/amneziawg/awg3.env
+IFACE=awg1
+PORTS=${PORTS:-"40008 40001 40002 40003 40004 40005 40006 40007"}  # source ports to rotate through; first = pinned one
+STALE=${STALE:-200}                        # s; tunnel keys are rejected after 150-180 s anyway
+SRV_TCP_PORT=${SRV_TCP_PORT:-22}           # TCP port open on the server, to tell "UDP blocked" from "server down"
+PEER_IP=${PEER_IP:-${TUNNEL_NET%/*}}; PEER_IP=${PEER_IP:-10.8.1.0}   # server's tunnel IP, for RTT
+LOG=/etc/amneziawg/watchdog.log            # on flash, written only on events
+ST=/tmp/awg3-watchdog.state                # down_since tries
+LOCK=/tmp/awg3-watchdog.lock
+
+mkdir "$LOCK" 2>/dev/null || exit 0
+trap 'rmdir "$LOCK"' EXIT
+
+ip link show "$IFACE" >/dev/null 2>&1 || { rm -f "$ST"; exit 0; }
+
+log() {
+	echo "$(date '+%F %T') UTC | $(TZ='<+0330>-3:30' date '+%T') Tehran | $*" >> "$LOG"
+	logger -t awg3-watchdog "$*"
+	[ "$(wc -l < "$LOG")" -gt 600 ] && { tail -n 400 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"; }
+}
+avg_rtt() { ping -c "$2" -W 2 -q "$1" 2>/dev/null | awk -F/ '/round-trip/{printf "%.0fms", $4; f=1} END{if(!f) printf "FAIL"}'; }
+
+now=$(date +%s)
+hs=$(awg show "$IFACE" latest-handshakes 2>/dev/null | awk '{print $2; exit}')
+port=$(awg show "$IFACE" listen-port 2>/dev/null)
+age=-1; [ -n "$hs" ] && [ "$hs" != 0 ] && age=$((now - hs))
+
+if [ "$age" -ge 0 ] && [ "$age" -le "$STALE" ]; then
+	if [ -f "$ST" ]; then
+		read since tries < "$ST"
+		log "RECOVERED after $((now - since))s, $tries action(s); port $port; tunnel rtt $(avg_rtt "$PEER_IP" 5)"
+		rm -f "$ST"
+	fi
+	exit 0
+fi
+
+ep=$(awg show "$IFACE" endpoints | awk '{print $2; exit}'); srv=${ep%:*}
+modem=$(ip -4 route show default | awk '{print $3; exit}')
+if [ ! -f "$ST" ]; then
+	# First detection: snapshot only. A just-started tunnel (age -1) gets this minute as grace.
+	echo "$now 0" > "$ST"
+	tr=$(awg show "$IFACE" transfer | awk '{printf "rx=%s tx=%s", $2, $3; exit}')
+	tcp=$(curl -s -m 5 -o /dev/null -w '%{time_connect}' "http://$srv:$SRV_TCP_PORT/" 2>/dev/null)
+	case "$tcp" in ""|0.000000) tcp=FAIL ;; *) tcp="ok ${tcp}s" ;; esac
+	g204=$(curl -s -m 6 -o /dev/null -w '%{http_code}' https://www.google.com/generate_204 2>/dev/null)
+	log "DOWN: handshake age=${age}s port=$port endpoint=$ep $tr | wan link=$(cat /sys/class/net/wan/carrier 2>/dev/null) ip=$(ip -4 -o addr show wan | awk '{print $4}') | modem $modem $(avg_rtt "$modem" 2) | 8.8.8.8 $(avg_rtt 8.8.8.8 3) | https google=$g204 | tcp server:$SRV_TCP_PORT $tcp | uptime $(awk '{printf "%dm", $1/60}' /proc/uptime)"
+	exit 0
+fi
+
+read since tries < "$ST"
+if [ "$(avg_rtt 8.8.8.8 2)" = FAIL ] && [ "$(avg_rtt 9.9.9.9 2)" = FAIL ] && \
+   [ "$(curl -s -m 6 -o /dev/null -w '%{http_code}' https://www.google.com/generate_204 2>/dev/null)" != 204 ]; then
+	log "still down $((now - since))s: plain internet is down too (modem $modem $(avg_rtt "$modem" 1)) — not a VPN problem, no action"
+	exit 0
+fi
+
+tries=$((tries + 1))
+echo "$since $tries" > "$ST"
+if [ $((tries % 4)) -eq 0 ]; then
+	log "still down $((now - since))s: action $tries = restart service"
+	/etc/init.d/amneziawg3 restart
+else
+	next=$(echo "$PORTS" | awk -v c="$port" '{n=split($0,p," "); for(i=1;i<=n;i++) if(p[i]==c){print p[i%n+1]; exit} print p[1]}')
+	log "still down $((now - since))s: action $tries = listen-port $port -> $next"
+	awg set "$IFACE" listen-port "$next"
+fi
+ping -c 1 -W 1 "$PEER_IP" >/dev/null 2>&1   # nudge a handshake now instead of waiting for traffic
+exit 0
