@@ -121,15 +121,20 @@ awg set awg1 listen-port 40011; sleep 2; ping -c 10 10.8.1.0     # server tunnel
 
 `install.sh` adds `/usr/sbin/awg3-watchdog` to cron (every minute). It does nothing while the VPN is off.
 
-- No handshake for 200 s: it first writes a snapshot to `/etc/amneziawg/watchdog.log`, which is on flash
-  and survives reboots, unlike `logread`. The snapshot covers WAN link, modem ping, 8.8.8.8, HTTPS to Google and
-  a **TCP** connect to the server's port 22. If TCP reaches the server but no handshake comes, the
-  server is alive and UDP is being blocked.
-- From the next minute on, if plain internet works, it moves the tunnel to the next source port in
-  `PORTS` (a new UDP flow); every 4th try it restarts the service instead. If plain internet is down
-  too, it only logs.
-- On recovery it logs the outage length, the port that worked and the tunnel RTT.
-- Read it with `vpnctl log`. Override `PORTS`, `STALE`, `SRV_TCP_PORT`, `PEER_IP` in `/etc/amneziawg/awg3.env`.
+- **The failure it is built for:** the UDP flow of one source port goes dead somewhere between router and
+  server, while TCP to the same server still works. Re-creating the tunnel on the *same* port does not help;
+  another port works at once. The handshake can still look fresh, so health is a ping through the tunnel,
+  not handshake age.
+- It checks about every 10 s. After 5 unanswered pings it writes a snapshot to `/etc/amneziawg/watchdog.log`
+  (on flash, survives reboots) and immediately tries the source ports in `PORTS` until one answers with an
+  RTT below `MAX_RTT` (120 ms).
+- If no port answers, it restarts the service and tries again next minute. If plain internet is down too,
+  it only logs.
+- Switching the VPN on runs the same check at once. The last working port is kept in `/tmp/awg3-port`, so
+  off/on does not return to a dead port (a reboot clears it).
+- Tested by really blocking the port: 16 s to recover while running, 9 s for off/on with a dead port.
+- Override `PORTS`, `MAX_RTT`, `STALE`, `SRV_TCP_PORT`, `PEER_IP` in `/etc/amneziawg/awg3.env`. Read the log
+  with `vpnctl log`.
 
 ### Router clock (routers without an RTC)
 
@@ -143,8 +148,9 @@ tunnel that is not up yet, `ntpd` cannot resolve `pool.ntp.org` and the clock ca
 - installs `/etc/hotplug.d/ntp/20-amneziawg-ntp`: when `ntpd` steps the clock and the tunnel has no fresh
   handshake, it restarts the tunnel.
 
-In our test the AWG server still accepted handshakes from a stale clock, so this is a robustness fix
-(correct logs, TLS on the router, DNS), not a cure for every "no handshake" case.
+Our observations are mixed: in one test the server accepted handshakes from a stale clock, but once, after a
+power cut, no handshake was answered until NTP had corrected it. The service also touches
+`/etc/amneziawg/.clock` when it stops, so a normal reboot does not set the clock back.
 
 ## Troubleshooting
 

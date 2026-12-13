@@ -29,6 +29,8 @@ BYPASS_ALWAYS="10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10"
 
 ip link add "$IFACE" type amneziawg 2>/dev/null
 awg setconf "$IFACE" "$CONF" || exit 1
+# The watchdog stores the last source port that worked: do not go back to a dead one on restart.
+[ -s /tmp/awg3-port ] && awg set "$IFACE" listen-port "$(cat /tmp/awg3-port)"
 ip addr replace "$ADDR" dev "$IFACE"
 ip link set "$IFACE" up mtu "$MTU"
 ip route replace "$TUNNEL_NET" dev "$IFACE"

@@ -3,11 +3,21 @@
 START=94
 STOP=15
 
+boot() {
+    /usr/sbin/awg3-up        # WAN is not up yet; cron starts the watchdog within a minute
+}
+
 start() {
-    /usr/sbin/awg3-up
+    /usr/sbin/awg3-up || return 1
+    # Check the tunnel now: if the source port is dead, the watchdog moves to another one at once.
+    [ -x /usr/sbin/awg3-watchdog ] && /usr/sbin/awg3-watchdog </dev/null >/dev/null 2>&1 &
+    return 0
 }
 
 stop() {
+    # No RTC: the next boot resumes the clock from the newest file in /etc. A clock older than the
+    # last handshake can make the server reject new ones until NTP syncs.
+    touch /etc/amneziawg/.clock 2>/dev/null
     ip link del awg1 2>/dev/null
     while ip rule del prio 15110 2>/dev/null; do :; done
     ip route flush table 110 2>/dev/null
