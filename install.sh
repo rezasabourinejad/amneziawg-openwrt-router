@@ -99,7 +99,7 @@ echo "[8/9] Watchdog (cron, every minute: persistent outage log + source-port ro
 cp_ router-files/awg3-watchdog "$ROUTER:/usr/sbin/awg3-watchdog"
 r 'chmod 755 /usr/sbin/awg3-watchdog
    grep -q awg3-watchdog /etc/crontabs/root 2>/dev/null || echo "* * * * * /usr/sbin/awg3-watchdog" >> /etc/crontabs/root
-   uci set system.@system[0].cronloglevel=8; uci commit system
+   uci set system.@system[0].cronloglevel=9; uci set system.@system[0].log_size=1024; uci commit system
    /etc/init.d/cron enable; /etc/init.d/cron restart'
 r '/etc/init.d/amneziawg3 enable; /etc/init.d/amneziawg3 restart'
 sleep 4
