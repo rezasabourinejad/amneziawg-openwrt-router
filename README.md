@@ -152,6 +152,17 @@ Our observations are mixed: in one test the server accepted handshakes from a st
 power cut, no handshake was answered until NTP had corrected it. The service also touches
 `/etc/amneziawg/.clock` when it stops, so a normal reboot does not set the clock back.
 
+### Optional: ad-blocking DNS only while the VPN is on
+
+Add two lines to `/etc/amneziawg/awg3.env` on the router:
+
+```sh
+DNS_SERVERS="94.140.14.14 94.140.15.15"   # used while the VPN is on (through the tunnel), here AdGuard DNS
+DNS_OFF="1.1.1.1 1.0.0.1"                 # restored when the VPN is switched off
+```
+
+`awg3-up` points dnsmasq at `DNS_SERVERS` (via `/usr/sbin/awg3-dns`); switching the service off puts `DNS_OFF` back. A tunnel restart does not touch DNS. Without `DNS_OFF` nothing changes. DNS filtering does not remove YouTube or Spotify ads.
+
 ## Troubleshooting
 
 | Symptom | Fix |

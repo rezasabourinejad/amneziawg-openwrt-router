@@ -1,0 +1,12 @@
+#!/bin/sh
+# /usr/sbin/awg3-dns <server> [<server>...]
+# Make these the only dnsmasq upstreams. Does nothing if they already are.
+# awg3-up calls it with DNS_SERVERS when the VPN comes up, and the service calls it with DNS_OFF
+# when the VPN is switched off (only if DNS_OFF is set in /etc/amneziawg/awg3.env).
+[ $# -gt 0 ] || exit 0
+[ "$(uci -q get dhcp.@dnsmasq[0].server)" = "$*" ] && exit 0
+uci -q delete dhcp.@dnsmasq[0].server
+for d in "$@"; do uci add_list dhcp.@dnsmasq[0].server="$d"; done
+uci commit dhcp
+/etc/init.d/dnsmasq restart >/dev/null 2>&1
+logger -t amneziawg3 "dnsmasq upstreams: $*"

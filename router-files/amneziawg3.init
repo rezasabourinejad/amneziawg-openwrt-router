@@ -14,7 +14,7 @@ start() {
     return 0
 }
 
-stop() {
+stop_tunnel() {
     # No RTC: the next boot resumes the clock from the newest file in /etc. A clock older than the
     # last handshake can make the server reject new ones until NTP syncs.
     touch /etc/amneziawg/.clock 2>/dev/null
@@ -24,7 +24,15 @@ stop() {
     return 0
 }
 
+stop() {
+    stop_tunnel
+    # VPN switched off: give dnsmasq its direct upstreams back (only if DNS_OFF is set in awg3.env).
+    DNS_OFF=; [ -f /etc/amneziawg/awg3.env ] && . /etc/amneziawg/awg3.env
+    [ -n "$DNS_OFF" ] && [ -x /usr/sbin/awg3-dns ] && /usr/sbin/awg3-dns $DNS_OFF
+    return 0
+}
+
 restart() {
-    stop
+    stop_tunnel          # not stop(): no point in flipping the DNS upstreams twice
     start
 }

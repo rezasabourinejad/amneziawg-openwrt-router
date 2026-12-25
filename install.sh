@@ -42,6 +42,7 @@ echo "[2/9] Copying packages and files..."
 r 'mkdir -p /tmp/awg-pkg /etc/amneziawg && chmod 700 /etc/amneziawg'
 cp_ $(find "$PKG" -name '*.ipk') "$ROUTER:/tmp/awg-pkg/"
 cp_ router-files/awg3-up "$ROUTER:/usr/sbin/awg3-up"
+cp_ router-files/awg3-dns "$ROUTER:/usr/sbin/awg3-dns"
 cp_ router-files/amneziawg3.init "$ROUTER:/etc/init.d/amneziawg3"
 cp_ "$CONF" "$ROUTER:/etc/amneziawg/awg1.conf"
 if [ "$SPLIT_TUNNEL" = 1 ]; then cp_ router-files/bypass-v4.txt "$ROUTER:/etc/amneziawg/bypass-v4.txt"; else r 'rm -f /etc/amneziawg/bypass-v4.txt'; fi
@@ -54,7 +55,7 @@ r 'cd /tmp/awg-pkg
      opkg list-installed | grep -q "^$d " || { ls ${d}_*.ipk >/dev/null 2>&1 && opkg install --nodeps ${d}_*.ipk >/dev/null; }
    done
    opkg install kmod-amneziawg_*.ipk amneziawg-tools_*.ipk
-   chmod 600 /etc/amneziawg/awg1.conf; chmod 755 /usr/sbin/awg3-up /etc/init.d/amneziawg3
+   chmod 600 /etc/amneziawg/awg1.conf; chmod 755 /usr/sbin/awg3-up /usr/sbin/awg3-dns /etc/init.d/amneziawg3
    rm -rf /tmp/awg-pkg'
 
 echo "[4/9] Firewall zone awgvpn (masquerade + MSS clamp, LAN -> awgvpn forwarding)..."
